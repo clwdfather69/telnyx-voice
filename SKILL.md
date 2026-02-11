@@ -1,52 +1,58 @@
 ---
 name: telnyx-voice
-description: Control Telnyx TTS voices and STT engines on active voice calls. Use when making voice calls with specific voices (KokoroTTS, Natural, NaturalHD, AWS Polly, Azure), speaking custom text on a call with a chosen voice, starting/stopping transcription with a specific engine (telnyx, google, deepgram, azure), or listing available voices. Requires an active call via the voice-call plugin.
+description: Control Telnyx TTS voices and STT engines on active voice calls. Use when making voice calls with specific voices (KokoroTTS, Natural, NaturalHD, AWS Polly, Azure, MiniMax, Resemble, Rime — 2,287 voices), speaking custom text with SSML or speed control, starting transcription with a specific engine (Google, Telnyx, Deepgram, Azure) and model, or listing available voices. Requires an active call via the voice-call plugin.
 ---
 
 # Telnyx Voice Control
 
-Speak with premium Telnyx voices and control STT engines on active voice calls.
+Premium TTS (2,287 voices, 6 providers) and STT (4 engines) for active voice calls.
 
 ## Quick Reference
 
 ```bash
 SCRIPT="C:/Users/bot42/.openclaw/workspace/skills/telnyx-voice/scripts/telnyx-voice.js"
 
-# List all available voices
-node "$SCRIPT" voices
+# List voices
+node "$SCRIPT" voices --provider telnyx --language en
 
-# Show active calls (get the call_control_id you need)
+# Show active calls (get the call_control_id)
 node "$SCRIPT" calls
 
-# Speak on a call with a premium voice
-node "$SCRIPT" speak <call_control_id> "Hello, how are you today?" --voice Telnyx.KokoroTTS.af_nicole
+# Speak with a premium voice
+node "$SCRIPT" speak <call_control_id> "Hello!" --voice Telnyx.NaturalHD.luna
 
-# Start STT transcription
-node "$SCRIPT" listen <call_control_id> --engine deepgram --language en
+# Speak faster
+node "$SCRIPT" speak <call_control_id> "Quick update..." --voice Telnyx.KokoroTTS.af_heart --speed 1.3
 
-# Stop STT transcription
+# Start transcription with Deepgram nova-3
+node "$SCRIPT" listen <call_control_id> --engine Deepgram --model deepgram/nova-3
+
+# Stop transcription
 node "$SCRIPT" stop <call_control_id>
 ```
 
-## Workflow
+## TTS — Speak Command
 
-1. Initiate a call using the `voice_call` tool (`initiate_call` action)
-2. Run `node "$SCRIPT" calls` to get the `providerCallId` (a.k.a. `call_control_id`)
-3. Use `speak` to talk with a premium voice instead of the default
-4. Use `listen` to start transcription with a specific engine
-5. Use `stop` to end transcription
+```
+speak <call_control_id> "text" [options]
+  --voice <id>          Voice ID (default: Telnyx.KokoroTTS.af_heart)
+  --language <code>     Language code (default: en-US)
+  --speed <0.1-2.0>     Speech speed (Telnyx voices only, default: 1.0)
+  --ssml                Treat payload as SSML markup
+  --stop <current|all>  Stop current audio before speaking
+```
 
-## Available Voices (2,287 total)
+### Available Voices (2,287 total)
 
-Run `node "$SCRIPT" voices` to see all. Filter with `--provider` and `--language`.
+Run `node "$SCRIPT" voices` for full list. Filter: `--provider telnyx` and `--language en`.
 
 | Provider | Count | Best For |
 |----------|-------|----------|
-| **Telnyx** (KokoroTTS, Natural, NaturalHD) | 268 | Best quality + lowest latency |
+| **Telnyx** KokoroTTS / Natural / NaturalHD | 268 | Best quality + lowest latency |
 | **MiniMax** | 996 | Expressive multilingual |
-| **Azure** (Neural, NeuralHD, DragonHD) | 632 | Enterprise-grade |
-| **Resemble** | 205 | Emotion-preserving |
-| **AWS Polly** | 123 | Reliable, wide language support |
+| **Azure** Neural / NeuralHD / DragonHD | 632 | Enterprise-grade |
+| **Resemble** | 205 | Emotion-preserving (Chatterbox) |
+| **AWS Polly** Standard / Neural | 123 | Reliable, wide language |
 | **Rime** | 63 | Ultra-fast |
 
 ### Top Picks
@@ -59,17 +65,44 @@ Run `node "$SCRIPT" voices` to see all. Filter with `--provider` and `--language
 | `Telnyx.KokoroTTS.am_adam` | Clear male, fast |
 | `Telnyx.Natural.ember` | Natural female |
 | `Telnyx.Natural.storm` | Natural male |
-| `Minimax.speech-2.6-turbo.English_expressive_narrator` | Dramatic narration |
 
-## STT Engines
+## STT — Listen Command
 
-| Engine | Notes |
-|--------|-------|
-| `telnyx` | Default, Telnyx built-in (free with voice) |
-| `google` | Google Cloud Speech |
-| `deepgram` | High accuracy, good for noisy environments |
-| `azure` | Azure AI Speech, multi-language |
+```
+listen <call_control_id> [options]
+  --engine <name>       Google | Telnyx | Deepgram | Azure (default: Telnyx)
+  --language <code>     Language (default: en)
+  --model <name>        STT model (engine-specific)
+  --tracks <leg>        inbound | outbound | both (default: inbound)
+  --interim true        Enable interim/partial results (Google only)
+  --keywords w1,w2      Boost specific keywords (Deepgram only)
+```
+
+### STT Engines + Models
+
+| Engine | Models | Notes |
+|--------|--------|-------|
+| **Telnyx** | `openai/whisper-tiny` (default), `openai/whisper-large-v3-turbo` | In-house, low latency |
+| **Deepgram** | `deepgram/nova-2`, `deepgram/nova-3` | High accuracy, keyword boosting |
+| **Google** | `phone_call`, `latest_long`, `latest_short`, `command_and_search`, `video`, `medical_conversation` | Interim results, speaker diarization |
+| **Azure** | (default) | 60+ languages, multi-accent |
+
+### STT Examples
+
+```bash
+# Best accuracy (Deepgram nova-3)
+node "$SCRIPT" listen <id> --engine Deepgram --model deepgram/nova-3
+
+# Best for phone calls (Google phone_call model)
+node "$SCRIPT" listen <id> --engine Google --model phone_call --interim true
+
+# Whisper large (best Telnyx model)
+node "$SCRIPT" listen <id> --engine Telnyx --model openai/whisper-large-v3-turbo
+
+# Both sides of conversation
+node "$SCRIPT" listen <id> --engine Deepgram --tracks both
+```
 
 ## Environment
 
-Reads `TELNYX_API_KEY` from environment or from `~/.openclaw/openclaw.json` automatically.
+Reads `TELNYX_API_KEY` from environment or `~/.openclaw/openclaw.json` automatically.

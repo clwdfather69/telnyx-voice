@@ -88,33 +88,83 @@ async function telnyxGet(endpoint) {
 // Commands
 // ---------------------------------------------------------------------------
 
-async function speak(callControlId, text, voice, language) {
-  console.log(`Speaking on ${callControlId} with voice="${voice}" lang="${language}"`);
-  console.log(`Text: "${text.substring(0, 100)}${text.length > 100 ? "..." : ""}"`);
+async function speak(callControlId, text, flags) {
+  const voice = flags.voice || "Telnyx.KokoroTTS.af_heart";
+  const language = flags.language || "en-US";
+  const payloadType = flags.ssml ? "ssml" : "text";
+  const speed = flags.speed ? parseFloat(flags.speed) : undefined;
 
-  const result = await telnyxPost(`/calls/${callControlId}/actions/speak`, {
+  console.log(`Speaking on ${callControlId}`);
+  console.log(`  voice:    ${voice}`);
+  console.log(`  language: ${language}`);
+  console.log(`  type:     ${payloadType}`);
+  if (speed) console.log(`  speed:    ${speed}`);
+  console.log(`  text:     "${text.substring(0, 100)}${text.length > 100 ? "..." : ""}"`);
+
+  const body = {
     command_id: crypto.randomUUID(),
     payload: text,
     voice: voice,
     language: language,
-  });
+    payload_type: payloadType,
+    service_level: "premium",
+  };
 
+  // Telnyx voice_settings for speed control
+  if (speed) {
+    body.voice_settings = { voice_speed: speed };
+  }
+
+  // Stop current audio first if requested
+  if (flags.stop) {
+    body.stop = flags.stop; // "current" or "all"
+  }
+
+  const result = await telnyxPost(`/calls/${callControlId}/actions/speak`, body);
   console.log("OK — speak command sent");
   return result;
 }
 
-async function listenStart(callControlId, engine, language) {
-  console.log(`Starting transcription on ${callControlId} engine="${engine}" lang="${language}"`);
+async function listenStart(callControlId, flags) {
+  const engine = (flags.engine || "Telnyx").charAt(0).toUpperCase() + (flags.engine || "Telnyx").slice(1);
+  const language = flags.language || "en";
+  const model = flags.model || undefined;
+  const tracks = flags.tracks || "inbound";
+  const interim = flags.interim === "true" || flags.interim === true;
+
+  console.log(`Starting transcription on ${callControlId}`);
+  console.log(`  engine:  ${engine}`);
+  console.log(`  language: ${language}`);
+  console.log(`  tracks:  ${tracks}`);
+  if (model) console.log(`  model:   ${model}`);
+  if (interim) console.log(`  interim: enabled`);
 
   const body = {
     command_id: crypto.randomUUID(),
-    language: language,
+    transcription_engine: engine,
+    transcription_tracks: tracks,
   };
 
-  // Telnyx supports specifying the transcription engine
-  if (engine && engine !== "telnyx") {
-    body.transcription_engine = engine;
+  // Engine-specific config
+  const engineConfig = { language };
+
+  if (engine === "Google" && interim) {
+    engineConfig.interim_results = true;
   }
+
+  if (model) {
+    engineConfig.transcription_model = model;
+  }
+
+  // Deepgram keyword boosting
+  if (flags.keywords) {
+    engineConfig.keywords_boosting = {};
+    for (const kw of flags.keywords.split(",")) {
+      engineConfig.keywords_boosting[kw.trim()] = 5;
+    }
+  }
+
+  body.transcription_engine_config = engineConfig;
 
   const result = await telnyxPost(
     `/calls/${callControlId}/actions/transcription_start`,
@@ -277,29 +327,20 @@ async function main() {
       const callControlId = positional[1];
       const text = positional[2];
       if (!callControlId || !text) {
-        console.error('Usage: telnyx-voice.js speak <call_control_id> "text" [--voice name] [--language en-US]');
+        console.error('Usage: telnyx-voice.js speak <call_control_id> "text" [--voice name] [--language en-US] [--speed 1.0] [--ssml] [--stop current|all]');
         process.exit(1);
       }
-      await speak(
-        callControlId,
-        text,
-        flags.voice || "Telnyx.KokoroTTS.af_nicole",
-        flags.language || "en-US",
-      );
+      await speak(callControlId, text, flags);
       break;
     }
 
     case "listen": {
       const callControlId = positional[1];
       if (!callControlId) {
-        console.error("Usage: telnyx-voice.js listen <call_control_id> [--engine telnyx|google|deepgram|azure] [--language en]");
+        console.error("Usage: telnyx-voice.js listen <call_control_id> [--engine Google|Telnyx|Deepgram|Azure] [--language en] [--model name] [--tracks inbound|outbound|both] [--interim true] [--keywords word1,word2]");
         process.exit(1);
       }
-      await listenStart(
-        callControlId,
-        flags.engine || "telnyx",
-        flags.language || "en",
-      );
+      await listenStart(callControlId, flags);
       break;
     }
 
@@ -326,20 +367,36 @@ async function main() {
 Telnyx Voice Control — speak with premium voices, manage STT on active calls.
 
 Commands:
-  speak   <call_control_id> "text" [--voice name] [--language en-US]
-  listen  <call_control_id> [--engine telnyx|google|deepgram|azure] [--language en]
+  speak   <call_control_id> "text" [options]
+            --voice <name>       Voice ID (default: Telnyx.KokoroTTS.af_heart)
+            --language <code>    Language (default: en-US)
+            --speed <0.1-2.0>    Speech speed (Telnyx voices only)
+            --ssml               Treat text as SSML markup
+            --stop <current|all> Stop current audio before speaking
+
+  listen  <call_control_id> [options]
+            --engine <name>      Google (default) | Telnyx | Deepgram | Azure
+            --language <code>    Language (default: en)
+            --model <name>       STT model (engine-specific, see below)
+            --tracks <leg>       inbound | outbound | both (default: inbound)
+            --interim true       Enable interim results (Google only)
+            --keywords w1,w2     Boost keywords (Deepgram only)
+
   stop    <call_control_id>
-  voices  [--provider telnyx|aws|azure|minimax|resemble|rime] [--language en]
-  calls   — Show active and recent calls (with call_control_id)
+  voices  [--provider name] [--language code]
+  calls
+
+STT Models:
+  Telnyx:   openai/whisper-tiny (default), openai/whisper-large-v3-turbo
+  Deepgram: deepgram/nova-2, deepgram/nova-3
+  Google:   phone_call, latest_long, latest_short, command_and_search, video, medical_conversation
 
 Examples:
-  node telnyx-voice.js voices                              — All 2000+ voices
-  node telnyx-voice.js voices --provider telnyx            — Telnyx voices only
-  node telnyx-voice.js voices --provider telnyx --language en  — English Telnyx voices
-  node telnyx-voice.js calls
-  node telnyx-voice.js speak v3:abc123 "Hello!" --voice Telnyx.NaturalHD.luna
-  node telnyx-voice.js listen v3:abc123 --engine deepgram
-  node telnyx-voice.js stop v3:abc123
+  node telnyx-voice.js voices --provider telnyx --language en
+  node telnyx-voice.js speak v3:abc "Hello!" --voice Telnyx.NaturalHD.luna --speed 1.2
+  node telnyx-voice.js listen v3:abc --engine Deepgram --model deepgram/nova-3
+  node telnyx-voice.js listen v3:abc --engine Google --interim true
+  node telnyx-voice.js listen v3:abc --engine Telnyx --model openai/whisper-large-v3-turbo
 `);
   }
 }
