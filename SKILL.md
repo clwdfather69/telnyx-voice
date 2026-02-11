@@ -36,17 +36,30 @@ node "$SCRIPT" stop <call_control_id>
 4. Use `listen` to start transcription with a specific engine
 5. Use `stop` to end transcription
 
-## Recommended Voices
+## Available Voices (2,287 total)
 
-| Voice | Style | Speed |
-|-------|-------|-------|
-| `Telnyx.KokoroTTS.af_nicole` | Warm female, conversational | Fast |
-| `Telnyx.KokoroTTS.af_bella` | Friendly female | Fast |
-| `Telnyx.KokoroTTS.am_adam` | Clear male | Fast |
-| `Telnyx.Natural.nova` | Natural female | Medium |
-| `Telnyx.Natural.onyx` | Deep male | Medium |
-| `Telnyx.Natural.shimmer` | Soft female | Medium |
-| `Telnyx.NaturalHD.aura` | Premium female | Slow |
+Run `node "$SCRIPT" voices` to see all. Filter with `--provider` and `--language`.
+
+| Provider | Count | Best For |
+|----------|-------|----------|
+| **Telnyx** (KokoroTTS, Natural, NaturalHD) | 268 | Best quality + lowest latency |
+| **MiniMax** | 996 | Expressive multilingual |
+| **Azure** (Neural, NeuralHD, DragonHD) | 632 | Enterprise-grade |
+| **Resemble** | 205 | Emotion-preserving |
+| **AWS Polly** | 123 | Reliable, wide language support |
+| **Rime** | 63 | Ultra-fast |
+
+### Top Picks
+
+| Voice | Style |
+|-------|-------|
+| `Telnyx.NaturalHD.luna` | Premium female, expressive |
+| `Telnyx.NaturalHD.orion` | Premium male |
+| `Telnyx.KokoroTTS.af_heart` | Warm female, fast |
+| `Telnyx.KokoroTTS.am_adam` | Clear male, fast |
+| `Telnyx.Natural.ember` | Natural female |
+| `Telnyx.Natural.storm` | Natural male |
+| `Minimax.speech-2.6-turbo.English_expressive_narrator` | Dramatic narration |
 
 ## STT Engines
 

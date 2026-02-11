@@ -137,61 +137,49 @@ async function listenStop(callControlId) {
   return result;
 }
 
-function listVoices() {
-  const voices = {
-    "Telnyx KokoroTTS (fast, high-quality)": [
-      "Telnyx.KokoroTTS.af",
-      "Telnyx.KokoroTTS.af_bella",
-      "Telnyx.KokoroTTS.af_nicole",
-      "Telnyx.KokoroTTS.af_sarah",
-      "Telnyx.KokoroTTS.af_sky",
-      "Telnyx.KokoroTTS.am_adam",
-      "Telnyx.KokoroTTS.am_michael",
-      "Telnyx.KokoroTTS.bf_emma",
-      "Telnyx.KokoroTTS.bf_isabella",
-      "Telnyx.KokoroTTS.bm_george",
-      "Telnyx.KokoroTTS.bm_lewis",
-    ],
-    "Telnyx Natural (enhanced naturalness)": [
-      "Telnyx.Natural.abbie",
-      "Telnyx.Natural.alloy",
-      "Telnyx.Natural.echo",
-      "Telnyx.Natural.fable",
-      "Telnyx.Natural.nova",
-      "Telnyx.Natural.onyx",
-      "Telnyx.Natural.shimmer",
-    ],
-    "Telnyx NaturalHD (premium quality)": [
-      "Telnyx.NaturalHD.andersen_johan",
-      "Telnyx.NaturalHD.aura",
-      "Telnyx.NaturalHD.clarity",
-    ],
-    "AWS Polly (via Telnyx)": [
-      "AWS.Polly.Amy-Neural",
-      "AWS.Polly.Brian-Neural",
-      "AWS.Polly.Joanna-Neural",
-      "AWS.Polly.Matthew-Neural",
-      "AWS.Polly.Ruth-Neural",
-      "AWS.Polly.Stephen-Neural",
-    ],
-    "Azure AI (via Telnyx)": [
-      "Azure.Neural.en-US-JennyNeural",
-      "Azure.Neural.en-US-GuyNeural",
-      "Azure.Neural.en-US-AriaNeural",
-      "Azure.NeuralHD.en-US-AvaMultilingualNeural",
-    ],
-    "Basic (built-in, low quality)": ["female", "male"],
-  };
+async function listVoices(filterProvider, filterLang) {
+  console.log("\nFetching voices from Telnyx API...\n");
 
-  console.log("\nAvailable Telnyx TTS Voices:\n");
-  for (const [category, items] of Object.entries(voices)) {
-    console.log(`  ${category}:`);
-    for (const v of items) {
-      console.log(`    - ${v}`);
+  const data = await telnyxGet("/text-to-speech/voices");
+  const voices = data.voices || [];
+
+  // Group by provider
+  const byProvider = {};
+  for (const v of voices) {
+    const p = (v.provider || "unknown").toUpperCase();
+    if (filterProvider && p !== filterProvider.toUpperCase()) continue;
+    if (filterLang && v.language && !v.language.startsWith(filterLang)) continue;
+    if (!byProvider[p]) byProvider[p] = [];
+    byProvider[p].push(v);
+  }
+
+  // Deduplicate by voice id within each provider
+  for (const p of Object.keys(byProvider)) {
+    const seen = new Set();
+    byProvider[p] = byProvider[p].filter((v) => {
+      if (seen.has(v.id)) return false;
+      seen.add(v.id);
+      return true;
+    });
+  }
+
+  let total = 0;
+  for (const [provider, pvs] of Object.entries(byProvider).sort()) {
+    total += pvs.length;
+    console.log(`=== ${provider} === (${pvs.length} voices)`);
+    for (const v of pvs.sort((a, b) => a.id.localeCompare(b.id))) {
+      const gender = v.gender || "?";
+      const lang = v.language || "?";
+      console.log(`  ${v.id}  (${v.name}, ${gender}, ${lang})`);
     }
     console.log();
   }
-  console.log("Use with: node telnyx-voice.js speak <id> \"text\" --voice <voice-name>");
+
+  console.log(`Total: ${total} voices`);
+  if (!filterProvider && !filterLang) {
+    console.log("\nFilter with: --provider telnyx  or  --language en");
+  }
+  console.log("Use with: node telnyx-voice.js speak <id> \"text\" --voice <voice-id>");
 }
 
 async function listActiveCalls() {
@@ -326,7 +314,7 @@ async function main() {
     }
 
     case "voices":
-      listVoices();
+      await listVoices(flags.provider, flags.language);
       break;
 
     case "calls":
@@ -341,13 +329,15 @@ Commands:
   speak   <call_control_id> "text" [--voice name] [--language en-US]
   listen  <call_control_id> [--engine telnyx|google|deepgram|azure] [--language en]
   stop    <call_control_id>
-  voices  — List all available TTS voices
+  voices  [--provider telnyx|aws|azure|minimax|resemble|rime] [--language en]
   calls   — Show active and recent calls (with call_control_id)
 
 Examples:
-  node telnyx-voice.js voices
+  node telnyx-voice.js voices                              — All 2000+ voices
+  node telnyx-voice.js voices --provider telnyx            — Telnyx voices only
+  node telnyx-voice.js voices --provider telnyx --language en  — English Telnyx voices
   node telnyx-voice.js calls
-  node telnyx-voice.js speak v3:abc123 "Hello, how are you?" --voice Telnyx.KokoroTTS.af_nicole
+  node telnyx-voice.js speak v3:abc123 "Hello!" --voice Telnyx.NaturalHD.luna
   node telnyx-voice.js listen v3:abc123 --engine deepgram
   node telnyx-voice.js stop v3:abc123
 `);
